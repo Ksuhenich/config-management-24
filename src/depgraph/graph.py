@@ -16,6 +16,13 @@ class Analysis:
     cycles: list
 
 
+def selected_requirements(repository, name, extras, exclude):
+    """Выбрать зависимости, которые не исключены фильтром."""
+    requirements = repository.dependencies(name, extras)
+    return [item for item in requirements if not exclude
+            or exclude.casefold() not in item.name.casefold()]
+
+
 def build_graph(repository, root, exclude="", max_nodes=MAX_NODES):
     """Построить достижимый граф стеком DFS, объединяя запрошенные extras."""
     if exclude and exclude.casefold() in root.casefold():
@@ -31,9 +38,7 @@ def build_graph(repository, root, exclude="", max_nodes=MAX_NODES):
         if name not in graph and len(graph) >= max_nodes:
             raise ValueError(f"превышен предел узлов: {max_nodes}")
         expanded[name] = extras
-        requirements = repository.dependencies(name, extras)
-        requirements = [item for item in requirements if not exclude
-                        or exclude.casefold() not in item.name.casefold()]
+        requirements = selected_requirements(repository, name, extras, exclude)
         graph[name] = sorted({item.name for item in requirements})
         for item in reversed(requirements):
             stack.append((item.name, item.extras))
@@ -41,7 +46,7 @@ def build_graph(repository, root, exclude="", max_nodes=MAX_NODES):
 
 
 def analyze(graph, root):
-    """Обойти граф явным стеком итераторов, выявляя циклы за O(V+E)."""
+    """Обойти граф явным стеком итераторов и сохранить найденные циклы."""
     states = {root: VISITING}
     postorder, cycles, path = [], [], [root]
     positions = {root: 0}

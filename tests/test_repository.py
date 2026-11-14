@@ -60,3 +60,14 @@ class RequirementTests(unittest.TestCase):
             active("unknown == 'x'")
         with self.assertRaises(ValueError):
             active("__import__('os')")
+
+    def test_version_operators(self):
+        """Совместимые версии, нулевые компоненты, wildcard и включение."""
+        values = dict(environment(), python_version="3.12")
+        self.assertTrue(active("python_version == '3.12.0'", values=values))
+        self.assertTrue(active("python_version ~= '3.12.0'", values=values))
+        self.assertTrue(active("python_version == '3.*'", values=values))
+        self.assertFalse(active("python_version ~= '3.13'", values=values))
+        self.assertTrue(active("os_name in 'nt,posix'", values=values))
+        with self.assertRaises(ValueError):
+            active("python_version >= '3.12rc1'", values=values)
