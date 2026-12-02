@@ -16,6 +16,7 @@ VERSION_FIELDS = {"python_version", "python_full_version",
 OPERATORS = {"==": operator.eq, "!=": operator.ne,
              "<": operator.lt, "<=": operator.le,
              ">": operator.gt, ">=": operator.ge}
+MIN_COMPATIBLE_PARTS = 2
 
 
 def environment(extra=""):
@@ -56,6 +57,31 @@ def release(value):
     return tuple(int(part) for part in value.split("."))
 
 
+def compatible_release(first, second):
+    """Проверить нижнюю границу и префикс совместимого релиза."""
+    if len(second) < MIN_COMPATIBLE_PARTS:
+        raise ValueError("~= требует минимум две компоненты версии")
+    lower = first + (0,) * max(0, len(second) - len(first))
+    return lower >= second and first[:len(second)-1] == second[:-1]
+
+
+def version_compare(left, op, right):
+    """Сравнить поддерживаемые версии с дополнением нулями."""
+    if right.endswith(".*") and op in {"==", "!="}:
+        prefix = release(right[:-2])
+        equal = release(left)[:len(prefix)] == prefix
+        return equal if op == "==" else not equal
+    first, second = release(left), release(right)
+    if op == "~=":
+        return compatible_release(first, second)
+    size = max(len(first), len(second))
+    first += (0,) * (size - len(first))
+    second += (0,) * (size - len(second))
+    if op not in OPERATORS:
+        raise ValueError(f"оператор маркера не поддержан: {op}")
+    return OPERATORS[op](first, second)
+
+
 def compare(left, op, right, version=False):
     """Сравнить строки либо числовые версии маркеров окружения."""
     if op == "in":
@@ -65,18 +91,7 @@ def compare(left, op, right, version=False):
     if op == "===":
         return left == right
     if version:
-        if right.endswith(".*") and op in {"==", "!="}:
-            equal = release(left)[:len(release(right[:-2]))] == release(
-                right[:-2])
-            return equal if op == "==" else not equal
-        first, second = release(left), release(right)
-        if op == "~=":
-            if len(second) < 2:
-                raise ValueError("~= требует минимум две компоненты версии")
-            return first >= second and first[:len(second)-1] == second[:-1]
-        size = max(len(first), len(second))
-        left = first + (0,) * (size - len(first))
-        right = second + (0,) * (size - len(second))
+        return version_compare(left, op, right)
     if op not in OPERATORS:
         raise ValueError(f"оператор маркера не поддержан: {op}")
     return OPERATORS[op](left, right)
