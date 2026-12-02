@@ -23,6 +23,11 @@ def selected_requirements(repository, name, extras, exclude):
             or exclude.casefold() not in item.name.casefold()]
 
 
+def already_expanded(expanded, name, extras):
+    """Не раскрывать узел повторно без новых запрошенных extras."""
+    return name in expanded and extras <= expanded[name]
+
+
 def build_graph(repository, root, exclude="", max_nodes=MAX_NODES):
     """Построить достижимый граф стеком DFS, объединяя запрошенные extras."""
     if exclude and exclude.casefold() in root.casefold():
@@ -33,7 +38,7 @@ def build_graph(repository, root, exclude="", max_nodes=MAX_NODES):
         name, extras = stack.pop()
         extras = frozenset(requested.get(name, frozenset()) | extras)
         requested[name] = extras
-        if name in expanded and extras <= expanded[name]:
+        if already_expanded(expanded, name, extras):
             continue
         if name not in graph and len(graph) >= max_nodes:
             raise ValueError(f"превышен предел узлов: {max_nodes}")

@@ -16,6 +16,7 @@ VERSION_FIELDS = {"python_version", "python_full_version",
 OPERATORS = {"==": operator.eq, "!=": operator.ne,
              "<": operator.lt, "<=": operator.le,
              ">": operator.gt, ">=": operator.ge}
+MIN_COMPATIBLE_PARTS = 2
 
 
 def environment(extra=""):
@@ -56,6 +57,14 @@ def release(value):
     return tuple(int(part) for part in value.split("."))
 
 
+def compatible_release(first, second):
+    """Проверить нижнюю границу и префикс совместимого релиза."""
+    if len(second) < MIN_COMPATIBLE_PARTS:
+        raise ValueError("~= требует минимум две компоненты версии")
+    lower = first + (0,) * max(0, len(second) - len(first))
+    return lower >= second and first[:len(second)-1] == second[:-1]
+
+
 def version_compare(left, op, right):
     """Сравнить поддерживаемые версии с дополнением нулями."""
     if right.endswith(".*") and op in {"==", "!="}:
@@ -64,11 +73,7 @@ def version_compare(left, op, right):
         return equal if op == "==" else not equal
     first, second = release(left), release(right)
     if op == "~=":
-        minimum_parts = 2
-        if len(second) < minimum_parts:
-            raise ValueError("~= требует минимум две компоненты версии")
-        lower = first + (0,) * max(0, len(second) - len(first))
-        return lower >= second and first[:len(second)-1] == second[:-1]
+        return compatible_release(first, second)
     size = max(len(first), len(second))
     first += (0,) * (size - len(first))
     second += (0,) * (size - len(second))
