@@ -125,3 +125,8 @@ class LsFlagsTests(unittest.TestCase):
             with self.subTest(command=command):
                 with self.assertRaises(ShellError):
                     self.shell.execute(command)
+
+    def test_end_of_options(self):
+        """A double dash allows a filename that begins with a dash."""
+        self.shell.execute("touch -note")
+        self.assertEqual(self.shell.execute("ls -- -note"), "-note")

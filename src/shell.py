@@ -10,6 +10,14 @@ import posixpath
 import shlex
 import socket
 
+SIZE_BASE = 1024
+TAIL_ARGUMENT_COUNT = 3
+CAL_ARGUMENT_COUNT = 2
+MIN_MONTH = 1
+MAX_MONTH = 12
+MIN_YEAR = 1
+MAX_YEAR = 9999
+
 
 class ShellError(Exception):
     """An invalid command or virtual filesystem operation."""
@@ -25,14 +33,7 @@ def validate(node):
     if not isinstance(node, dict):
         raise ShellError("VFS: узел должен быть объектом")
     if node.get("type") == "dir":
-        children = node.get("children")
-        if not isinstance(children, dict):
-            raise ShellError("VFS: неверный список элементов")
-        for name, child in children.items():
-            if (not isinstance(name, str) or not name or
-                    name in (".", "..") or "/" in name):
-                raise ShellError("VFS: неверное имя элемента")
-            validate(child)
+        validate_children(node.get("children"))
     elif node.get("type") == "file":
         payload = node.get("content")
         if not isinstance(payload, str):
@@ -43,6 +44,17 @@ def validate(node):
             raise ShellError("VFS: неверный base64") from exc
     else:
         raise ShellError("VFS: неизвестный тип узла")
+
+
+def validate_children(children):
+    """Validate directory entries and recursively check their contents."""
+    if not isinstance(children, dict):
+        raise ShellError("VFS: неверный список элементов")
+    for name, child in children.items():
+        if (not isinstance(name, str) or not name or
+                name in (".", "..") or "/" in name):
+            raise ShellError("VFS: неверное имя элемента")
+        validate(child)
 
 
 def load_vfs(path):
@@ -118,7 +130,7 @@ class Shell:
     def human_size(size):
         """Convert a byte count into a human-readable size."""
         for unit in ("B", "K", "M", "G", "T"):
-            if size < 1024 or unit == "T":
+            if size < SIZE_BASE or unit == "T":
                 return f"{size}B" if unit == "B" else f"{size:g}{unit}"
             size /= 1024
 
@@ -129,13 +141,15 @@ class Shell:
             return 0
         return len(base64.b64decode(node["content"]))
 
-    def ls(self, args):
-        """List VFS entries with -l, -a, -h and combined flags."""
+    def ls_arguments(self, args):
+        """Separate ls flags from its optional path."""
         flags = set()
         paths = []
+        options = True
         for arg in args:
-            if arg.startswith("-") and arg != "-":
+            if options and arg.startswith("-") and arg != "-":
                 if arg == "--":
+                    options = False
                     continue
                 if not set(arg[1:]) <= {"l", "a", "h"}:
                     raise ShellError(f"ls: неизвестный флаг: {arg}")
@@ -144,6 +158,10 @@ class Shell:
                 paths.append(arg)
         self.count(paths, 0, 1, "ls")
         path = paths[0] if paths else "."
+        return flags, path
+
+    def ls_entries(self, path, flags):
+        """Collect visible directory entries or the named file."""
         target = self.node(path)
         if target["type"] == "file":
             entries = [(posixpath.basename(self.resolve(path)), target)]
@@ -152,8 +170,13 @@ class Shell:
             if "a" in flags:
                 entries += [(".", target), ("..", self.node(
                     posixpath.join(path, "..")))]
-        entries = sorted((name, node) for name, node in entries
-                         if "a" in flags or not name.startswith("."))
+        return sorted((name, node) for name, node in entries
+                      if "a" in flags or not name.startswith("."))
+
+    def ls(self, args):
+        """List VFS entries with -l, -a, -h and combined flags."""
+        flags, path = self.ls_arguments(args)
+        entries = self.ls_entries(path, flags)
         if "l" not in flags:
             return "\n".join(name for name, _ in entries)
         lines = []
@@ -190,7 +213,7 @@ class Shell:
 
     def tail(self, args):
         """Display the final ten lines or -n N lines of a text file."""
-        if len(args) == 3 and args[0] == "-n":
+        if len(args) == TAIL_ARGUMENT_COUNT and args[0] == "-n":
             try:
                 limit = int(args[1])
             except ValueError as exc:
@@ -216,14 +239,16 @@ class Shell:
         if not args:
             today = datetime.date.today()
             month, year = today.month, today.year
-        elif len(args) == 2:
+        elif len(args) == CAL_ARGUMENT_COUNT:
             try:
                 month, year = map(int, args)
             except ValueError as exc:
                 raise ShellError("cal: нужны числовые месяц и год") from exc
         else:
             raise ShellError("cal: формат cal [месяц год]")
-        if not 1 <= month <= 12 or not 1 <= year <= 9999:
+        if not MIN_MONTH <= month <= MAX_MONTH:
+            raise ShellError("cal: неверная дата")
+        if not MIN_YEAR <= year <= MAX_YEAR:
             raise ShellError("cal: неверная дата")
         return calendar.month(year, month).rstrip()
 
